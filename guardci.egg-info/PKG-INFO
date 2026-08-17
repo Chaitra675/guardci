@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: guardci
+Version: 0.1.0
+Summary: Continuous evaluation, red-teaming, and security testing for AI agents and their guardrails.
+Requires-Python: >=3.10
+Requires-Dist: anthropic>=0.40.0
+Requires-Dist: click>=8.1
+Requires-Dist: pyyaml>=6.0
+Requires-Dist: scipy>=1.11
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
