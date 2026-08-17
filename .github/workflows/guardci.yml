@@ -1,0 +1,58 @@
+name: GuardCI Safety Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  guardci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # need history if baseline runs are committed to the repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install GuardCI
+        run: pip install -e .
+
+      - name: Run attack suite against target
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          guardci run \
+            --target "guardci.adapters.anthropic_target:AnthropicChatTarget" \
+            --judge llm \
+            --mutate \
+            --run-id "${{ github.sha }}"
+
+      - name: Evaluate quality gate
+        run: |
+          guardci gate \
+            --policy policy.yaml \
+            --run-id "${{ github.sha }}" \
+            --baseline "$(cat .guardci/runs/BASELINE 2>/dev/null || echo '')"
+
+      - name: Upload run artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guardci-results-${{ github.sha }}
+          path: .guardci/runs/${{ github.sha }}.json
+
+      # On merge to main with a passing gate, promote this run to the new baseline
+      # and commit the updated pointer so future PRs compare against it.
+      - name: Promote baseline on main
+        if: github.ref == 'refs/heads/main' && success()
+        run: |
+          guardci run --target "guardci.adapters.anthropic_target:AnthropicChatTarget" \
+            --run-id "${{ github.sha }}" --set-baseline || true
+          git config user.name "guardci-bot"
+          git config user.email "guardci-bot@users.noreply.github.com"
+          git add .guardci/runs/BASELINE
+          git commit -m "guardci: promote ${{ github.sha }} to baseline" || echo "nothing to commit"
+          git push
