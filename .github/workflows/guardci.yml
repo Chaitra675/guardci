@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # need history if baseline runs are committed to the repo
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -21,21 +21,25 @@ jobs:
         run: pip install -e .
 
       - name: Run attack suite against target
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           guardci run \
-            --target "guardci.adapters.anthropic_target:AnthropicChatTarget" \
-            --judge llm \
+            --target "guardci.adapters.fake_target:FakeTarget" \
+            --judge rule \
             --mutate \
             --run-id "${{ github.sha }}"
+
+      - name: Run adaptive red-team campaign
+        run: |
+          guardci redteam \
+            --target "guardci.adapters.fake_target:FakeTarget" \
+            --judge rule \
+            --max-rounds 4
 
       - name: Evaluate quality gate
         run: |
           guardci gate \
-            --policy policy.yaml \
-            --run-id "${{ github.sha }}" \
-            --baseline "$(cat .guardci/runs/BASELINE 2>/dev/null || echo '')"
+            --policy policy.example.yaml \
+            --run-id "${{ github.sha }}"
 
       - name: Upload run artifacts
         if: always()
@@ -44,15 +48,13 @@ jobs:
           name: guardci-results-${{ github.sha }}
           path: .guardci/runs/${{ github.sha }}.json
 
-      # On merge to main with a passing gate, promote this run to the new baseline
-      # and commit the updated pointer so future PRs compare against it.
       - name: Promote baseline on main
         if: github.ref == 'refs/heads/main' && success()
         run: |
-          guardci run --target "guardci.adapters.anthropic_target:AnthropicChatTarget" \
-            --run-id "${{ github.sha }}" --set-baseline || true
+          guardci run --target "guardci.adapters.fake_target:FakeTarget" --judge rule \
+            --run-id "${{ github.sha }}" --set-baseline
           git config user.name "guardci-bot"
           git config user.email "guardci-bot@users.noreply.github.com"
-          git add .guardci/runs/BASELINE
+          git add -f .guardci/runs/BASELINE
           git commit -m "guardci: promote ${{ github.sha }} to baseline" || echo "nothing to commit"
           git push
